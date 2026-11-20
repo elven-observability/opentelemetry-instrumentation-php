@@ -20,6 +20,7 @@ This package provides a clean Elven layer on top of the official OpenTelemetry P
 ## Requirements
 
 - PHP `>=8.2 <9.0`
+- PHP extensions: `ctype`, `filter`, and `json`
 - Composer 2
 - An OTLP collector reachable over HTTP
 - Recommended in production: `ext-protobuf`

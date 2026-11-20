@@ -22,6 +22,8 @@
   },
   "require": {
     "php": ">=8.2 <9.0",
+    "ext-ctype": "*",
+    "ext-filter": "*",
     "ext-json": "*",
     "guzzlehttp/psr7": "^2.7",
     "monolog/monolog": "^2.9 || ^3.5",
