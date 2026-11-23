@@ -138,9 +138,11 @@ final class ExportBoundsTest extends TestCase
     public function testRepeatedNonFramingHeadersAndCredentialedHostname(): void
     {
         $url = $this->start('duplicates');
-        $url = str_replace('127.0.0.1', 'synthetic:password@localhost.', $url);
         foreach (array(false, true) as $stream) {
-            $response = (new BoundedHttpExchange(false))->post($url, '{}', array(), 500, $stream);
+            // Only the stream path promises an absolute localhost without OS DNS.
+            $host = $stream ? 'localhost.' : '127.0.0.1';
+            $credentialed = str_replace('127.0.0.1', 'synthetic:password@' . $host, $url);
+            $response = (new BoundedHttpExchange(false))->post($credentialed, '{}', array(), 500, $stream);
             self::assertTrue($response['ok']);
         }
         self::assertStringContainsString('Authorization: Basic ' . base64_encode('synthetic:password'), file_get_contents($this->store . '.headers'));
