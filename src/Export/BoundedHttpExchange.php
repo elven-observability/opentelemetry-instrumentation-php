@@ -158,6 +158,11 @@ final class BoundedHttpExchange
         if ($this->strictResolver && !filter_var($address, FILTER_VALIDATE_IP)) {
             throw new RuntimeException('Stream OTLP requires a literal IP or localhost; install cURL for DNS');
         }
+        // Treat the absolute loopback name like localhost in the compatibility path.
+        // Keep the original host for HTTP, TLS and proxy selection.
+        if (!$this->strictResolver && strcasecmp($host, 'localhost.') === 0) {
+            $address = '127.0.0.1';
+        }
         $tls = strtolower($parts['scheme']) === 'https';
         $port = isset($parts['port']) ? $parts['port'] : ($tls ? 443 : 80);
         $proxy = $this->proxy($tls ? 'https' : 'http', $host, $port);

@@ -148,9 +148,11 @@ final class ExportBoundsTest extends TestCase
 
     public function testStrictResolverRestrictionIsOptIn(): void
     {
-        $url = str_replace('127.0.0.1', 'localhost.', $this->start('healthy'));
+        $url = str_replace('127.0.0.1', 'LocalHost.', $this->start('healthy'));
         self::assertTrue((new BoundedHttpExchange(false))->post($url, '{}', array(), 500, true)['ok']);
+        self::assertStringContainsString('Host: LocalHost.:' . $this->port, file_get_contents($this->store . '.headers'));
         $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Stream OTLP requires a literal IP or localhost; install cURL for DNS');
         (new BoundedHttpExchange(true))->post($url, '{}', array(), 500, true);
     }
 
