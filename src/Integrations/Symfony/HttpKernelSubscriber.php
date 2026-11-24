@@ -72,6 +72,9 @@ final class HttpKernelSubscriber implements EventSubscriberInterface
 
     public function onException(ExceptionEvent $event): void
     {
+        if (!$event->isMainRequest()) {
+            return;
+        }
         $throwable = $event->getThrowable();
         $this->span?->recordException($throwable);
         $this->span?->setStatus(StatusCode::STATUS_ERROR, $throwable::class);
@@ -81,6 +84,13 @@ final class HttpKernelSubscriber implements EventSubscriberInterface
     {
         if (!$event->isMainRequest()) {
             return;
+        }
+        // Routing runs after the early request listener that established the context.
+        $route = $event->getRequest()->attributes->get('_route');
+        if (is_string($route) && $route !== '' && $route !== $this->route) {
+            $this->route = $route;
+            $this->span?->setAttribute('http.route', $route);
+            $this->span?->updateName($this->method . ' ' . $route);
         }
         $status = $event->getResponse()->getStatusCode();
         $this->finish($status);
