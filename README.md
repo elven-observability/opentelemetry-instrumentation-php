@@ -54,6 +54,11 @@ composer config repositories.elven-php git https://github.com/elven-observabilit
 composer require elven-observability/opentelemetry-instrumentation-php:0.2.0-rc.1
 ```
 
+This command selects that specific public RC, not the later private
+candidate. In particular, it does not install the package tested in the
+Linux FPM/TLS matrix below. Do not treat the candidate's transport and
+diagnostic results as evidence for the older tag.
+
 The package is safe by default: installing it does not export telemetry until `ELVEN_OTEL_ENABLED=true`
 or an explicit config value enables it.
 
@@ -314,6 +319,19 @@ docker compose run --rm php84
 docker compose run --rm php85
 ```
 
+CI resolves dependencies normally on PHP 8.2 through 8.5. Each job checks
+the installed platform requirements before lint, PHPCS and PHPUnit.
+Both PHP 8.2 jobs, normal resolution and `--prefer-lowest`, also run
+PHPStan. To check the lowest supported dependency versions locally,
+start with a disposable checkout on PHP 8.2 and run:
+
+```bash
+composer validate --strict
+composer update --no-interaction --prefer-dist --prefer-lowest
+composer check-platform-reqs
+composer check
+```
+
 Fake collector:
 
 ```bash
@@ -325,6 +343,24 @@ Point your app to:
 ```dotenv
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:43189
 ```
+
+### Linux FPM/TLS Validation
+
+The exact private ZIP built from `b94613b833fffa9e5102982b0667723eed60613d`
+was checked with Nginx and PHP-FPM over Unix sockets in three Linux ARM64
+environments: PHP 8.2.35 on Alpine, 8.2.36 on Debian, and 8.5.13 on
+Alpine. These scenarios explicitly used the SDK's cURL OTLP HTTP/JSON
+transport with TLS 1.3; they did not use the Symfony HttpClient transport.
+
+The collector observed traces, logs and metrics. HTTPS with an untrusted
+CA or the wrong certificate name sent no OTLP POSTs. With telemetry
+disabled, the application made no collector connection. The 503 cases
+preserved the application response but do not demonstrate delivery.
+The captured Elven failure lines contained the signal and a fixed
+message, without paths, stacks, arguments or collector response text.
+
+These are local results for that private artifact, not hosted CI,
+x64, production-ingress or public-tag qualification.
 
 ## Production Notes
 
