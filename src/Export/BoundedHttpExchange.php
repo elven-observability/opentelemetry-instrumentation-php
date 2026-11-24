@@ -137,9 +137,8 @@ final class BoundedHttpExchange
             return array('ok' => $ok && $status >= 200 && $status < 300 && $encoding === 'identity',
                 'status' => $status, 'headers' => $headers, 'body' => $body);
         } finally {
-            if (PHP_VERSION_ID < 80500) {
-                curl_close($curl);
-            }
+            // CurlHandle releases its resources when the last reference is dropped.
+            unset($curl);
         }
     }
 
