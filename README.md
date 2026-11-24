@@ -173,6 +173,9 @@ $result = (new DbInstrumentation())->trace(
 
 Register `Elven\Observability\Php\Integrations\Symfony\HttpKernelSubscriber` as a service and tag it as an event subscriber.
 
+The subscriber starts the main request span early for context propagation and adds the resolved route to the span
+and duration metric at response time. Handled subrequest exceptions do not mark the main request span as an error.
+
 ```yaml
 services:
   Elven\Observability\Php\Integrations\Symfony\HttpKernelSubscriber:
@@ -244,14 +247,15 @@ $logger = new Logger('app');
 $logger->pushProcessor(Observability::logs()->monologProcessor());
 ```
 
-Every record gets correlation fields when a span is active:
+The processor supports both Monolog 2 and 3. It processes the array records in Monolog 2 and creates an updated
+record in Monolog 3 without mutating the original context. The local PHP 8.2.36 checks cover Monolog 2.9.0 and 3.13.0.
+
+When log correlation is enabled, the processor adds `service_name`, `environment`, and `hostname`, and applies
+attribute redaction. It adds these trace fields only when the current span context is valid:
 
 - `trace_id`
 - `span_id`
 - `trace_flags`
-- `service_name`
-- `environment`
-- `hostname`
 
 ## DB Statements
 
