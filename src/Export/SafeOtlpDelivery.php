@@ -6,7 +6,9 @@ namespace Elven\Observability\Php\Export;
 
 use Closure;
 use Google\Protobuf\Internal\Message;
-use OpenTelemetry\API\Behavior\LogsMessagesTrait;
+use OpenTelemetry\API\Behavior\Internal\Logging;
+use OpenTelemetry\API\Behavior\Internal\LogWriter\ErrorLogWriter;
+use OpenTelemetry\API\Behavior\Internal\LogWriter\StreamLogWriter;
 use OpenTelemetry\Contrib\Otlp\ProtobufSerializer;
 use OpenTelemetry\SDK\Common\Export\TransportInterface;
 use OpenTelemetry\SDK\Common\Future\CancellationInterface;
@@ -17,14 +19,13 @@ use Opentelemetry\Proto\Collector\Logs\V1\ExportLogsServiceResponse;
 use Opentelemetry\Proto\Collector\Metrics\V1\ExportMetricsPartialSuccess;
 use Opentelemetry\Proto\Collector\Metrics\V1\ExportMetricsServiceResponse;
 use Opentelemetry\Proto\Collector\Trace\V1\ExportTraceServiceResponse;
+use Psr\Log\LogLevel;
 use RuntimeException;
 use Throwable;
 
 /** @internal */
 final class SafeOtlpDelivery
 {
-    use LogsMessagesTrait;
-
     private readonly ProtobufSerializer $serializer;
     private bool $reporting = false;
 
@@ -115,11 +116,21 @@ final class SafeOtlpDelivery
         }
         $this->reporting = true;
         try {
-            // Keep the configured writer, but never pass it an exception or collector text.
-            if ($warning) {
-                self::logWarning($message, ['signal' => $this->signal]);
+            $level = $warning ? LogLevel::WARNING : LogLevel::ERROR;
+            if (Logging::level($level) < Logging::logLevel()) {
+                return;
+            }
+            $writer = Logging::logWriter();
+            // The trigger-error writer is absent from older supported API versions.
+            if (
+                $writer instanceof ErrorLogWriter
+                || $writer instanceof StreamLogWriter
+                || is_a($writer, 'OpenTelemetry\\API\\Behavior\\Internal\\LogWriter\\TriggerErrorLogWriter')
+            ) {
+                // The upstream formatters append caller paths even without an exception.
+                error_log('OpenTelemetry: [' . $level . '] ' . $message . ' [signal] ' . $this->signal);
             } else {
-                self::logError($message, ['signal' => $this->signal]);
+                $writer->write($level, $message, ['signal' => $this->signal, 'source' => self::class]);
             }
         } catch (Throwable) {
             // An application log writer must not turn telemetry failure into an application error.
