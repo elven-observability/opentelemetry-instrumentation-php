@@ -55,9 +55,9 @@ composer require elven-observability/opentelemetry-instrumentation-php:0.2.0-rc.
 ```
 
 This command selects that specific public RC, not the later private
-candidate. In particular, it does not install the package tested in the
-Linux FPM/TLS matrix below. Do not treat the candidate's transport and
-diagnostic results as evidence for the older tag.
+candidate or the ZIP tested in the Linux FPM/TLS and Symfony fixtures
+below. Those transport and diagnostic results do not apply to the
+public tag.
 
 The package is safe by default: installing it does not export telemetry until `ELVEN_OTEL_ENABLED=true`
 or an explicit config value enables it.
@@ -359,8 +359,33 @@ preserved the application response but do not demonstrate delivery.
 The captured Elven failure lines contained the signal and a fixed
 message, without paths, stacks, arguments or collector response text.
 
-These are local results for that private artifact, not hosted CI,
-x64, production-ingress or public-tag qualification.
+These results cover that earlier private artifact and ARM64 only.
+
+### Installed Symfony Consumer
+
+The later private ZIP from `009967905ff4ab36557c5579fa572467ff8db5eb`
+(`SHA-256: 941d8db7f643ab6e98bb6432d3c7341bb7dbdbd66dcc59142db3199aced3f4e3`)
+was installed with Symfony 7.4.23 and tested with Nginx and PHP-FPM:
+
+| Environment | Application ingress | Business and telemetry egress |
+| --- | --- | --- |
+| Debian Bookworm ARM64, PHP 8.2.36 | Nginx over Unix sockets | Symfony `CurlHttpClient` for business HTTPS; the SDK's separate cURL transport for OTLP |
+| Alpine 3.24.4 x86-64 under emulation, PHP 8.5.13 | Nginx TCP with TLS 1.3 and client certificate validation | The same two distinct outbound paths |
+
+In each fixture, six application requests returned HTTP 201.
+The collector accepted eight OTLP POSTs and rejected four with HTTP
+503. An untrusted collector CA, a wrong collector certificate name,
+and disabled telemetry produced no OTLP POSTs. The Alpine ingress
+also rejected requests without a client certificate or with a
+certificate from a different CA. A wrong ingress CA or certificate
+name stopped the client before it sent HTTP.
+
+The client certificate was tested at Nginx ingress, not as an SDK
+exporter credential. HTTP 503 is not delivery or a zero-loss result.
+These local fixtures do not qualify native x86-64 hardware, other
+Composer graphs or SAPIs, hosted CI, production deployment, or a
+public release. The ZIP hash above identifies the tested bytes, not
+a rebuilt ZIP that includes this documentation update.
 
 ## Production Notes
 
