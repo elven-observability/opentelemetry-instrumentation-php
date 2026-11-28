@@ -6,6 +6,8 @@ namespace Elven\Observability\Php\Tests\Unit;
 
 use Elven\Observability\Php\Observability;
 use Elven\Observability\Php\Propagation\CompositePropagator;
+use Monolog\Handler\TestHandler;
+use Monolog\Logger;
 use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\Propagation\PropagationGetterInterface;
 use OpenTelemetry\Context\Propagation\PropagationSetterInterface;
@@ -85,6 +87,44 @@ final class PropagationTest extends TestCase
 
             self::assertSame([], $carrier);
         });
+    }
+
+    public function testMonologProcessorCorrelatesAndRedactsRealHandlerRecords(): void
+    {
+        Observability::init([
+            'enabled' => true,
+            'service_name' => 'php-monolog-test',
+            'environment' => 'qa',
+            'traces_exporter' => 'none',
+            'metrics_exporter' => 'none',
+            'logs_exporter' => 'none',
+        ]);
+
+        $traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+        $spanId = '00f067aa0ba902b7';
+        $scope = Observability::propagator()->extract(['traceparent' => '00-' . $traceId . '-' . $spanId . '-01'])->activate();
+        $handler = new TestHandler();
+        $logger = new Logger('correlation-test', [$handler], [Observability::logs()->monologProcessor()]);
+        try {
+            $logger->info('ordinary record', ['operation' => 'demo', 'Authorization' => 'synthetic-never-retained']);
+        } finally {
+            $scope->detach();
+        }
+
+        $logger->info('after scope', ['operation' => 'second']);
+        $records = $handler->getRecords();
+        self::assertCount(2, $records);
+        self::assertSame('ordinary record', $records[0]['message']);
+        self::assertSame('demo', $records[0]['context']['operation']);
+        self::assertSame('[REDACTED]', $records[0]['context']['Authorization']);
+        self::assertSame($traceId, $records[0]['context']['trace_id']);
+        self::assertSame($spanId, $records[0]['context']['span_id']);
+        self::assertSame('01', $records[0]['context']['trace_flags']);
+        self::assertSame('php-monolog-test', $records[0]['context']['service_name']);
+        self::assertSame('qa', $records[0]['context']['environment']);
+        self::assertSame('second', $records[1]['context']['operation']);
+        self::assertArrayNotHasKey('trace_id', $records[1]['context']);
+        self::assertArrayNotHasKey('span_id', $records[1]['context']);
     }
 
     public function testCompositePropagatorIsFailOpen(): void

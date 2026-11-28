@@ -15,6 +15,9 @@ The package uses direct production dependencies, not the `open-telemetry/opentel
 The library does not commit a `composer.lock` file and does not pin `config.platform.php` in `composer.json`;
 CI resolves dependencies on each target PHP version.
 
+Minimal PHP builds must enable `ctype`, `filter`, and `json`.
+These are Composer requirements, not optional transport accelerators.
+
 Core dependencies:
 
 - `open-telemetry/api`

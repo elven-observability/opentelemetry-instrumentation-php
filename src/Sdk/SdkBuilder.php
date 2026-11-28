@@ -13,6 +13,8 @@ use Elven\Observability\Php\Export\BudgetedSpanProcessor;
 use Elven\Observability\Php\Export\BudgetedLogProcessor;
 use Elven\Observability\Php\Export\DeadlineExporter;
 use Elven\Observability\Php\Export\DeadlineMetricExporter;
+use Elven\Observability\Php\Export\SafeOtlpExporter;
+use Elven\Observability\Php\Export\SafeOtlpMetricExporter;
 use Elven\Observability\Php\Logs\LogFacade;
 use Elven\Observability\Php\Metrics\MetricFacade;
 use Elven\Observability\Php\Privacy\AttributeRedactor;
@@ -21,15 +23,12 @@ use Elven\Observability\Php\Tracing\SafeTracer;
 use OpenTelemetry\API\Baggage\Propagation\BaggagePropagator;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
-use OpenTelemetry\Contrib\Otlp\LogsExporter;
-use OpenTelemetry\Contrib\Otlp\MetricExporter;
 use OpenTelemetry\Contrib\Otlp\Protocols;
-use OpenTelemetry\Contrib\Otlp\SpanExporter;
+use OpenTelemetry\SDK\Common\Export\TransportInterface;
 use OpenTelemetry\SDK\Common\Attribute\Attributes;
 use OpenTelemetry\SDK\Logs\LoggerProvider;
 use OpenTelemetry\SDK\Logs\LoggerProviderInterface;
 use OpenTelemetry\SDK\Logs\Processor\BatchLogRecordProcessor;
-use OpenTelemetry\SDK\Metrics\Data\Temporality;
 use OpenTelemetry\SDK\Metrics\MeterProvider;
 use OpenTelemetry\SDK\Metrics\MeterProviderInterface;
 use OpenTelemetry\SDK\Metrics\MetricReader\ExportingReader;
@@ -128,7 +127,7 @@ final class SdkBuilder
 
         try {
             $transport = $this->transport($config, 'traces', $budget);
-            $exporter = new DeadlineExporter(new SpanExporter($transport), $budget);
+            $exporter = new DeadlineExporter(new SafeOtlpExporter($transport, 'traces'), $budget);
             $processor = new BatchSpanProcessor(
                 $exporter,
                 Clock::getDefault(),
@@ -160,7 +159,7 @@ final class SdkBuilder
 
         try {
             $transport = $this->transport($config, 'metrics', $budget);
-            $exporter = new DeadlineMetricExporter(new MetricExporter($transport, Temporality::DELTA), $budget);
+            $exporter = new DeadlineMetricExporter(new SafeOtlpMetricExporter($transport), $budget);
             $reader = new ExportingReader($exporter);
 
             return MeterProvider::builder()->setResource($resource)->addReader($reader)->build();
@@ -183,7 +182,7 @@ final class SdkBuilder
 
         try {
             $transport = $this->transport($config, 'logs', $budget);
-            $exporter = new DeadlineExporter(new LogsExporter($transport), $budget);
+            $exporter = new DeadlineExporter(new SafeOtlpExporter($transport, 'logs'), $budget);
             $processor = new BatchLogRecordProcessor(
                 $exporter,
                 Clock::getDefault(),
@@ -233,7 +232,8 @@ final class SdkBuilder
         return min(1.0, max(0.0, $value));
     }
 
-    private function transport(ObservabilityConfig $config, string $signal, ExportBudget $budget): mixed
+    /** @return TransportInterface<string> */
+    private function transport(ObservabilityConfig $config, string $signal, ExportBudget $budget): TransportInterface
     {
         $protocol = $config->signalProtocol($signal);
         if ($protocol === 'grpc') {
