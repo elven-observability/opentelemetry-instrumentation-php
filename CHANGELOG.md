@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Raise the Symfony HttpClient minimum patch versions to 6.4.51, 7.4.24,
+  or 8.1.12. Exclude affected HttpKernel versions without making that
+  package mandatory. The PHP 8.2 minimum is unchanged.
+
 ## 0.2.0-rc.1 - 2026-10-29 Optional Migration Prerelease
 
 - Replace the planned `0.1.1` patch with a new pre-1.0 minor RC. Existing stable `^0.1` consumers are not moved to the new transport/admission policy automatically. See MIGRATION.md; this is not a universally compatible PSR-client replacement.

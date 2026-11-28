@@ -41,7 +41,7 @@
     "psr/http-server-handler": "^1.0",
     "psr/http-server-middleware": "^1.0",
     "psr/log": "^1.1 || ^2.0 || ^3.0",
-    "symfony/http-client": "^6.4.50 || ^7.4.23 || ^8.1.11"
+    "symfony/http-client": "^6.4.51 || ^7.4.24 || ^8.1.12"
   },
   "require-dev": {
     "guzzlehttp/guzzle": "^7.9",
@@ -52,7 +52,10 @@
     "symfony/console": "^6.4 || ^7.0 || ^8.0",
     "symfony/event-dispatcher": "^6.4 || ^7.0 || ^8.0",
     "symfony/http-foundation": "^6.4 || ^7.0 || ^8.0",
-    "symfony/http-kernel": "^6.4 || ^7.0 || ^8.0"
+    "symfony/http-kernel": "^6.4.51 || ^7.4.24 || ^8.1.12"
+  },
+  "conflict": {
+    "symfony/http-kernel": "<5.4.57 || >=6.0 <6.4.51 || >=7.0 <7.4.24 || >=8.0 <8.1.12"
   },
   "suggest": {
     "ext-opentelemetry": "Enables upstream zero-code auto-instrumentation packages when desired.",

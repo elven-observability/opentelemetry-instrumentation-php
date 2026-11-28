@@ -27,7 +27,19 @@ This package provides a clean Elven layer on top of the official OpenTelemetry P
 
 ### Runtime Security
 
-The modern package requires Symfony HttpClient `^6.4.50 || ^7.4.23 || ^8.1.11` to exclude the affected versions in [CVE-2026-121971](https://symfony.com/blog/ghsa-gq53-v8w2-gjhj-scopinghttpclient-sends-its-default-scope-credentials-to-other-origins-via-network-path-references) and [CVE-2026-123119](https://symfony.com/blog/ghsa-c7hm-wqwp-f9v8-noprivatenetworkhttpclient-does-not-pin-the-ip-of-cached-hosts-incomplete-fix-for-cve-2024-50342). This does not raise the library's PHP 8.2 minimum: use a compatible patched 6.4 or 7.4 HttpClient on PHP 8.2. If your application pins an older HttpClient, update its root constraint and lock rather than bypassing the requirement. Check the resolved application dependencies separately with `composer audit`.
+The modern package requires Symfony HttpClient `^6.4.51 || ^7.4.24 || ^8.1.12`.
+These floors include the fixes for [CVE-2026-133750](https://symfony.com/cve-2026-133750),
+[CVE-2026-133757](https://symfony.com/cve-2026-133757),
+[CVE-2026-133758](https://symfony.com/cve-2026-133758), and
+[CVE-2026-134792](https://symfony.com/cve-2026-134792), in addition to earlier fixes.
+HttpKernel remains optional. If present, its affected versions for
+[CVE-2026-133743](https://symfony.com/cve-2026-133743) are rejected by Composer.
+The patched HttpKernel selects a corresponding patched HttpFoundation.
+
+This does not raise the SDK's PHP 8.2 minimum: PHP 8.2 consumers can use
+the compatible patched Symfony 6.4 or 7.4 line. Update the application's
+root constraints and lock rather than bypassing the requirements. Run
+`composer audit` on the resolved application dependencies.
 
 The PHP version range above describes API compatibility, not a secure patch level. Before production adoption, use PHP 8.2.35, 8.3.36, 8.4.27, 8.5.12 or a later patched release in the corresponding branch, or verify an equivalent vendor backport. The PHP project's [October 2026 security notice](https://www.php.net/index.php) identifies critical runtime RCE vulnerabilities CVE-2026-109618 and CVE-2026-109619. Updating or disabling this Elven library does not patch PHP.
 
