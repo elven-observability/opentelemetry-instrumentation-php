@@ -10,7 +10,9 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\ScopeInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\HttpKernel\Event\FinishRequestEvent;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
@@ -30,6 +32,7 @@ final class HttpKernelSubscriber implements EventSubscriberInterface
             KernelEvents::REQUEST => ['onRequest', 4096],
             KernelEvents::RESPONSE => ['onResponse', -4096],
             KernelEvents::EXCEPTION => ['onException', 0],
+            KernelEvents::FINISH_REQUEST => ['onFinishRequest', -4096],
         ];
     }
 
@@ -85,15 +88,30 @@ final class HttpKernelSubscriber implements EventSubscriberInterface
         if (!$event->isMainRequest()) {
             return;
         }
+        $this->captureResolvedRoute($event->getRequest());
+        $this->finish($event->getResponse()->getStatusCode());
+    }
+
+    public function onFinishRequest(FinishRequestEvent $event): void
+    {
+        if (!$event->isMainRequest() || ($this->span === null && $this->scope === null)) {
+            return;
+        }
+
+        // A propagated exception can finish the request without a ResponseEvent.
+        $this->captureResolvedRoute($event->getRequest());
+        $this->finish(null);
+    }
+
+    private function captureResolvedRoute(Request $request): void
+    {
         // Routing runs after the early request listener that established the context.
-        $route = $event->getRequest()->attributes->get('_route');
+        $route = $request->attributes->get('_route');
         if (is_string($route) && $route !== '' && $route !== $this->route) {
             $this->route = $route;
             $this->span?->setAttribute('http.route', $route);
             $this->span?->updateName($this->method . ' ' . $route);
         }
-        $status = $event->getResponse()->getStatusCode();
-        $this->finish($status);
     }
 
     private function finish(?int $status): void

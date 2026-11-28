@@ -6,6 +6,8 @@ namespace Elven\Observability\Php\Tests\Integration;
 
 use Elven\Observability\Php\Observability;
 use Elven\Observability\Php\Integrations\Symfony\HttpKernelSubscriber;
+use OpenTelemetry\Context\Context;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -209,6 +211,50 @@ final class FakeCollectorTest extends TestCase
         self::assertSame([], $span['events'] ?? []);
         self::assertNotContains($span['status']['code'] ?? null, [2, 'STATUS_CODE_ERROR']);
         self::assertSame(201, (int) $this->attributeValue($span['attributes'], 'http.response.status_code'));
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function finishWithoutResponseCases(): array
+    {
+        return ['catch disabled' => [false], 'no exception response' => [true]];
+    }
+
+    #[DataProvider('finishWithoutResponseCases')]
+    public function testSymfonyFinishesScopeAndExportsSpanWithoutResponse(bool $catch): void
+    {
+        $this->bootSymfonyFixture();
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addSubscriber(new HttpKernelSubscriber());
+        $failure = new RuntimeException('fixture propagated failure');
+        $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event) use ($failure): void {
+            $request = $event->getRequest();
+            $request->attributes->set('_route', 'orders_rejected');
+            $request->attributes->set('_controller', static function () use ($failure): never {
+                throw $failure;
+            });
+        }, 32);
+        $kernel = new HttpKernel($dispatcher, new ControllerResolver(), null, new ArgumentResolver());
+        $traceId = '1123456789abcdef0123456789abcdef';
+        $parent = '1123456789abcdef';
+        $request = Request::create('/orders/42', server: ['HTTP_TRACEPARENT' => '00-' . $traceId . '-' . $parent . '-01']);
+        $outside = Context::getCurrent();
+        try {
+            $kernel->handle($request, HttpKernelInterface::MAIN_REQUEST, $catch);
+            self::fail('Expected the original exception to propagate');
+        } catch (RuntimeException $error) {
+            self::assertSame($failure, $error);
+        }
+        self::assertSame($outside, Context::getCurrent());
+
+        Observability::boot()->forceFlush();
+        Observability::boot()->shutdown();
+        $payloads = $this->jsonPayloadsByPath();
+        $span = $this->firstSpan($payloads['/v1/traces']);
+        self::assertSame('GET orders_rejected', $span['name']);
+        self::assertEquals($traceId, strtolower((string) $span['traceId']));
+        self::assertEquals($parent, strtolower((string) $span['parentSpanId']));
+        self::assertSame(500, (int) $this->attributeValue($span['attributes'], 'http.response.status_code'));
+        self::assertSame('orders_rejected', $this->firstMetricAttribute($payloads['/v1/metrics'], 'http.route'));
     }
 
     private function bootSymfonyFixture(): void
