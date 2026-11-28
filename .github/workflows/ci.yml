@@ -30,6 +30,9 @@ jobs:
       - name: Resolve dependencies on this PHP version
         run: composer update --no-interaction --prefer-dist
 
+      - name: Check installed platform requirements
+        run: composer check-platform-reqs
+
       - name: Lint
         run: composer lint
 
@@ -66,6 +69,18 @@ jobs:
 
       - name: Resolve lowest supported dependencies
         run: composer update --no-interaction --prefer-dist --prefer-lowest
+
+      - name: Check installed platform requirements
+        run: composer check-platform-reqs
+
+      - name: Lint
+        run: composer lint
+
+      - name: PHPCS
+        run: composer cs
+
+      - name: PHPStan
+        run: composer stan
 
       - name: PHPUnit
         run: composer test

@@ -20,11 +20,26 @@ This package provides a clean Elven layer on top of the official OpenTelemetry P
 ## Requirements
 
 - PHP `>=8.2 <9.0`
+- PHP extensions: `ctype`, `filter`, and `json`
 - Composer 2
 - An OTLP collector reachable over HTTP
 - Recommended in production: `ext-protobuf`
 
 ### Runtime Security
+
+The modern package requires Symfony HttpClient `^6.4.51 || ^7.4.24 || ^8.1.12`.
+These floors include the fixes for [CVE-2026-133750](https://symfony.com/cve-2026-133750),
+[CVE-2026-133757](https://symfony.com/cve-2026-133757),
+[CVE-2026-133758](https://symfony.com/cve-2026-133758), and
+[CVE-2026-134792](https://symfony.com/cve-2026-134792), in addition to earlier fixes.
+HttpKernel remains optional. If present, its affected versions for
+[CVE-2026-133743](https://symfony.com/cve-2026-133743) are rejected by Composer.
+The patched HttpKernel selects a corresponding patched HttpFoundation.
+
+This does not raise the SDK's PHP 8.2 minimum: PHP 8.2 consumers can use
+the compatible patched Symfony 6.4 or 7.4 line. Update the application's
+root constraints and lock rather than bypassing the requirements. Run
+`composer audit` on the resolved application dependencies.
 
 The PHP version range above describes API compatibility, not a secure patch level. Before production adoption, use PHP 8.2.35, 8.3.36, 8.4.27, 8.5.12 or a later patched release in the corresponding branch, or verify an equivalent vendor backport. The PHP project's [October 2026 security notice](https://www.php.net/index.php) identifies critical runtime RCE vulnerabilities CVE-2026-109618 and CVE-2026-109619. Updating or disabling this Elven library does not patch PHP.
 
@@ -60,6 +75,11 @@ composer config repositories.elven-php git https://github.com/elven-observabilit
 # Explicit opt-in after reviewing the migration contract:
 composer require elven-observability/opentelemetry-instrumentation-php:0.2.0-rc.1
 ```
+
+This command selects that specific public RC, not the later private
+candidate or the ZIP tested in the Linux FPM/TLS and Symfony fixtures
+below. Those transport and diagnostic results do not apply to the
+public tag.
 
 The package is safe by default: installing it does not export telemetry until `ELVEN_OTEL_ENABLED=true`
 or an explicit config value enables it.
@@ -180,6 +200,9 @@ $result = (new DbInstrumentation())->trace(
 
 Register `Elven\Observability\Php\Integrations\Symfony\HttpKernelSubscriber` as a service and tag it as an event subscriber.
 
+The subscriber starts the main request span early for context propagation and adds the resolved route to the span
+and duration metric at response time. Handled subrequest exceptions do not mark the main request span as an error.
+
 ```yaml
 services:
   Elven\Observability\Php\Integrations\Symfony\HttpKernelSubscriber:
@@ -251,14 +274,15 @@ $logger = new Logger('app');
 $logger->pushProcessor(Observability::logs()->monologProcessor());
 ```
 
-Every record gets correlation fields when a span is active:
+The processor supports both Monolog 2 and 3. It processes the array records in Monolog 2 and creates an updated
+record in Monolog 3 without mutating the original context. The local PHP 8.2.36 checks cover Monolog 2.9.0 and 3.13.0.
+
+When log correlation is enabled, the processor adds `service_name`, `environment`, and `hostname`, and applies
+attribute redaction. It adds these trace fields only when the current span context is valid:
 
 - `trace_id`
 - `span_id`
 - `trace_flags`
-- `service_name`
-- `environment`
-- `hostname`
 
 ## DB Statements
 
@@ -317,6 +341,19 @@ docker compose run --rm php84
 docker compose run --rm php85
 ```
 
+CI resolves dependencies normally on PHP 8.2 through 8.5. Each job checks
+the installed platform requirements before lint, PHPCS and PHPUnit.
+Both PHP 8.2 jobs, normal resolution and `--prefer-lowest`, also run
+PHPStan. To check the lowest supported dependency versions locally,
+start with a disposable checkout on PHP 8.2 and run:
+
+```bash
+composer validate --strict
+composer update --no-interaction --prefer-dist --prefer-lowest
+composer check-platform-reqs
+composer check
+```
+
 Fake collector:
 
 ```bash
@@ -328,6 +365,49 @@ Point your app to:
 ```dotenv
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:43189
 ```
+
+### Linux FPM/TLS Validation
+
+The exact private ZIP built from `b94613b833fffa9e5102982b0667723eed60613d`
+was checked with Nginx and PHP-FPM over Unix sockets in three Linux ARM64
+environments: PHP 8.2.35 on Alpine, 8.2.36 on Debian, and 8.5.13 on
+Alpine. These scenarios explicitly used the SDK's cURL OTLP HTTP/JSON
+transport with TLS 1.3; they did not use the Symfony HttpClient transport.
+
+The collector observed traces, logs and metrics. HTTPS with an untrusted
+CA or the wrong certificate name sent no OTLP POSTs. With telemetry
+disabled, the application made no collector connection. The 503 cases
+preserved the application response but do not demonstrate delivery.
+The captured Elven failure lines contained the signal and a fixed
+message, without paths, stacks, arguments or collector response text.
+
+These results cover that earlier private artifact and ARM64 only.
+
+### Installed Symfony Consumer
+
+The later private ZIP from `009967905ff4ab36557c5579fa572467ff8db5eb`
+(`SHA-256: 941d8db7f643ab6e98bb6432d3c7341bb7dbdbd66dcc59142db3199aced3f4e3`)
+was installed with Symfony 7.4.23 and tested with Nginx and PHP-FPM:
+
+| Environment | Application ingress | Business and telemetry egress |
+| --- | --- | --- |
+| Debian Bookworm ARM64, PHP 8.2.36 | Nginx over Unix sockets | Symfony `CurlHttpClient` for business HTTPS; the SDK's separate cURL transport for OTLP |
+| Alpine 3.24.4 x86-64 under emulation, PHP 8.5.13 | Nginx TCP with TLS 1.3 and client certificate validation | The same two distinct outbound paths |
+
+In each fixture, six application requests returned HTTP 201.
+The collector accepted eight OTLP POSTs and rejected four with HTTP
+503. An untrusted collector CA, a wrong collector certificate name,
+and disabled telemetry produced no OTLP POSTs. The Alpine ingress
+also rejected requests without a client certificate or with a
+certificate from a different CA. A wrong ingress CA or certificate
+name stopped the client before it sent HTTP.
+
+The client certificate was tested at Nginx ingress, not as an SDK
+exporter credential. HTTP 503 is not delivery or a zero-loss result.
+These local fixtures do not qualify native x86-64 hardware, other
+Composer graphs or SAPIs, hosted CI, production deployment, or a
+public release. The ZIP hash above identifies the tested bytes, not
+a rebuilt ZIP that includes this documentation update.
 
 ## Production Notes
 
@@ -345,7 +425,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:43189
 - Serialized payload acceptance/transmission is capped at 4MiB per flush in total, including retry attempts. The official SDK serializer has bounded queue input; an oversized encoded batch is rejected before network I/O. Responses are capped at 16KiB headers and 64KiB body; later batches are skipped after the shared deadline. These are logical admission/transport limits, not an exact allocator ceiling.
 - The default compatibility profile accepts OS-resolved collector hostnames, endpoint Basic-auth userinfo and explicit headers. CLI `HTTP_PROXY` is honored, while CGI/FPM's uppercase `HTTP_PROXY` is ignored against httpoxy; lowercase configured proxies and `NO_PROXY` remain supported. Streams support HTTP proxies, including HTTPS CONNECT; other proxy profiles require cURL and fail telemetry rather than bypassing required egress.
 - **DNS limit:** compatibility mode cannot preempt synchronous OS DNS resolution. Socket/transfer deadlines do not establish a hard DNS/whole-request deadline. Opt in with `ELVEN_OTEL_STRICT_RESOLVER=true` to require async-DNS cURL for hostnames, or literal IP/localhost for streams. This stricter resolver profile is not enabled silently. TLS verification and redirect protection are identical in both profiles. Qualified proxy/framing behavior does not imply universal HTTP-client compatibility.
-- Internal OpenTelemetry logging remains application-owned (`OTEL_LOG_LEVEL`); bootstrap does not replace the process-wide log writer.
+- In stream compatibility mode, direct connections to the absolute name `localhost.` use IPv4 loopback without a DNS lookup. The original hostname is still used for HTTP and TLS, and explicit proxy routing is unchanged. Strict mode still requires the undotted `localhost` or a literal IP for streams.
+- Internal OpenTelemetry logging remains application-owned (`OTEL_LOG_LEVEL`); bootstrap does not replace the process-wide log writer. Elven's OTLP diagnostics report the signal and a fixed failure, partial rejection or warning message. They send no stack traces, payloads or collector text to the writer. For the built-in error-log, stream and trigger-error writers, these alerts go directly to PHP's error log without the upstream formatter's file and line; disabled or application-defined writers remain respected. Debug exception records expose only the operation and exception class, not the exception message. Other application and OpenTelemetry diagnostics remain outside this guarantee.
 - Instrument caches default to 256 names per kind per SDK lifetime (`max_metric_instruments_per_kind` / `ELVEN_OTEL_MAX_METRIC_INSTRUMENTS_PER_KIND`); further names are no-op. Use static names. Review explicit larger budgets for existing workloads.
 - Each instrument defaults to 512 admitted metric series (`metric_cardinality_limit` / `ELVEN_OTEL_METRIC_CARDINALITY_LIMIT`) plus a reserved `otel.metric.overflow=true` series. Later combinations aggregate there, including across successful DELTA collections; existing series remain writable. Series share the 8MiB admission budget, so actual backpressure can still drop new instruments. Count limits do not bound all allocator overhead or preserve every high-cardinality label combination.
 - Attributes are limited to 128 entries per call; nested values have a depth limit of 4 and a 64-node traversal budget. Exception events omit raw stack traces.

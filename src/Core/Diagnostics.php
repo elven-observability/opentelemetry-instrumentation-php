@@ -33,10 +33,9 @@ final class Diagnostics
 
     public function exception(string $message, Throwable $throwable): void
     {
-        $this->warning($message, [
-            'exception_class' => $throwable::class,
-            'exception_message' => $throwable->getMessage(),
-        ]);
+        $class = $throwable::class;
+        // PHP anonymous-class names contain an embedded source path.
+        $this->warning($message, ['exception_class' => str_contains($class, "\0") ? Throwable::class : $class]);
     }
 
     /** @return list<array{level: string, message: string, context: array<string, mixed>}> */

@@ -5,7 +5,19 @@ declare(strict_types=1);
 namespace Elven\Observability\Php\Tests\Integration;
 
 use Elven\Observability\Php\Observability;
+use Elven\Observability\Php\Integrations\Symfony\HttpKernelSubscriber;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Controller\ArgumentResolver;
+use Symfony\Component\HttpKernel\Controller\ControllerResolver;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\HttpKernel;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\KernelEvents;
 
 final class FakeCollectorTest extends TestCase
 {
@@ -135,6 +147,83 @@ final class FakeCollectorTest extends TestCase
 
         self::assertLessThan(150.0, $elapsedMillis);
         Observability::boot()->forceFlush();
+    }
+
+    public function testSymfonyLateRouteUsesTheMainSpanAndDurationMetric(): void
+    {
+        $this->bootSymfonyFixture();
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addSubscriber(new HttpKernelSubscriber());
+        $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event): void {
+            $request = $event->getRequest();
+            $request->attributes->set('_route', 'orders_show');
+            $request->attributes->set('_controller', static fn (): Response => new Response('ok', 201));
+        }, 32);
+        $kernel = new HttpKernel($dispatcher, new ControllerResolver(), null, new ArgumentResolver());
+        $traceId = '0123456789abcdef0123456789abcdef';
+        $parent = '0123456789abcdef';
+        $request = Request::create('/orders/42', server: ['HTTP_TRACEPARENT' => '00-' . $traceId . '-' . $parent . '-01']);
+        self::assertSame(201, $kernel->handle($request)->getStatusCode());
+
+        Observability::boot()->forceFlush();
+        Observability::boot()->shutdown();
+        $payloads = $this->jsonPayloadsByPath();
+        $span = $this->firstSpan($payloads['/v1/traces']);
+        self::assertSame('GET orders_show', $span['name']);
+        self::assertEquals($traceId, strtolower((string) $span['traceId']));
+        self::assertEquals($parent, strtolower((string) $span['parentSpanId']));
+        self::assertSame('orders_show', $this->attributeValue($span['attributes'], 'http.route'));
+        self::assertSame('orders_show', $this->firstMetricAttribute($payloads['/v1/metrics'], 'http.route'));
+    }
+
+    public function testSymfonySubrequestExceptionDoesNotMarkASuccessfulMainSpan(): void
+    {
+        $this->bootSymfonyFixture();
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addSubscriber(new HttpKernelSubscriber());
+        $kernel = new HttpKernel($dispatcher, new ControllerResolver(), null, new ArgumentResolver());
+        $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event) use ($kernel): void {
+            $request = $event->getRequest();
+            if (!$event->isMainRequest()) {
+                $request->attributes->set('_controller', static function (): never {
+                    throw new RuntimeException('fixture subrequest handled separately');
+                });
+                return;
+            }
+            $request->attributes->set('_controller', static function () use ($kernel): Response {
+                $sub = $kernel->handle(Request::create('/fragment'), HttpKernelInterface::SUB_REQUEST);
+                self::assertSame(409, $sub->getStatusCode());
+                return new Response('ok', 201);
+            });
+        }, 32);
+        $dispatcher->addListener(KernelEvents::EXCEPTION, static function (ExceptionEvent $event): void {
+            self::assertFalse($event->isMainRequest());
+            $event->allowCustomResponseCode();
+            $event->setResponse(new Response('fragment not available', 409));
+        }, -1);
+        self::assertSame(201, $kernel->handle(Request::create('/page'))->getStatusCode());
+
+        Observability::boot()->forceFlush();
+        Observability::boot()->shutdown();
+        $span = $this->firstSpan($this->jsonPayloadsByPath()['/v1/traces']);
+        self::assertSame([], $span['events'] ?? []);
+        self::assertNotContains($span['status']['code'] ?? null, [2, 'STATUS_CODE_ERROR']);
+        self::assertSame(201, (int) $this->attributeValue($span['attributes'], 'http.response.status_code'));
+    }
+
+    private function bootSymfonyFixture(): void
+    {
+        Observability::init([
+            'enabled' => true,
+            'service_name' => 'php-symfony-kernel-test',
+            'environment' => 'test',
+            'otlp_endpoint' => 'http://127.0.0.1:' . $this->port,
+            'otlp_protocol' => 'http/json',
+            'timeout_millis' => 1000,
+            'traces_exporter' => 'otlp',
+            'metrics_exporter' => 'otlp',
+            'logs_exporter' => 'none',
+        ]);
     }
 
     /** @return list<array<string, mixed>> */

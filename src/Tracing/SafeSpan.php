@@ -37,6 +37,21 @@ final class SafeSpan
         return $this->span !== null && $this->span->isRecording();
     }
 
+    public function updateName(string $name): self
+    {
+        if ($this->ended || $this->span === null || $this->redactor === null) {
+            return $this;
+        }
+
+        try {
+            $this->span->updateName(substr($this->redactor->redactString($name), 0, 255));
+        } catch (Throwable $throwable) {
+            $this->diagnostics?->exception('Span name update failed', $throwable);
+        }
+
+        return $this;
+    }
+
     public function setAttribute(string $key, mixed $value): self
     {
         if ($this->ended || $this->span === null || $this->redactor === null) {
