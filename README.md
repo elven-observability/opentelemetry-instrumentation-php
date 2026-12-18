@@ -68,18 +68,17 @@ The [original PHP 8.5.10 receipt](https://github.com/elven-observability/opentel
 
 The verified distribution method is an explicit Git/VCS repository. Public Packagist lookup returned HTTP 404 on 2026-10-29; this is not a target-network diagnosis and no Packagist token is required to consume Git tags.
 
-Installation from Git tag `v0.1.0` was verified, but that baseline contains the audit findings. The optional [0.2.0-rc.1 Git/VCS prerelease](https://github.com/elven-observability/opentelemetry-instrumentation-php/releases/tag/v0.2.0-rc.1) is now published and checked through a fresh public-tag consumer. The release includes the source/CI/consumer receipt. This is not the previously planned transparent `0.1.1` patch. Existing stable `^0.1` constraints do not select this new minor RC. Review [MIGRATION.md](MIGRATION.md) before opting in:
+Installation from Git tag `v0.1.0` was verified, but that baseline contains the audit findings. The optional [0.2.0-rc.1 Git/VCS prerelease](https://github.com/elven-observability/opentelemetry-instrumentation-php/releases/tag/v0.2.0-rc.1) is published and checked through a fresh public-tag consumer. The release includes the source/CI/consumer receipt. [0.2.0-rc.2](https://github.com/elven-observability/opentelemetry-instrumentation-php/releases/tag/v0.2.0-rc.2) adds the fixes merged since then and accepts `guzzlehttp/psr7` 3.x, which Laravel 13 with Guzzle 8 requires. It was checked by CI and a fresh Laravel 13 install from the tag, not by the receipt workflow. This is not the previously planned transparent `0.1.1` patch. Existing stable `^0.1` constraints do not select this new minor RC. Review [MIGRATION.md](MIGRATION.md) before opting in:
 
 ```bash
 composer config repositories.elven-php git https://github.com/elven-observability/opentelemetry-instrumentation-php
 # Explicit opt-in after reviewing the migration contract:
-composer require elven-observability/opentelemetry-instrumentation-php:0.2.0-rc.1
+composer require elven-observability/opentelemetry-instrumentation-php:0.2.0-rc.2
 ```
 
-This command selects that specific public RC, not the later private
-candidate or the ZIP tested in the Linux FPM/TLS and Symfony fixtures
-below. Those transport and diagnostic results do not apply to the
-public tag.
+This command selects that specific public RC. The Linux FPM/TLS and
+Symfony fixture results below were measured on a private candidate
+ZIP, not on a public tag.
 
 The package is safe by default: installing it does not export telemetry until `ELVEN_OTEL_ENABLED=true`
 or an explicit config value enables it.

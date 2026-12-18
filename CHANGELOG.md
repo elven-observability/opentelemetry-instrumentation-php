@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-rc.2 - 2026-12-18
 
 - Raise the Symfony HttpClient minimum patch versions to 6.4.51, 7.4.24,
   or 8.1.12. Exclude affected HttpKernel versions without making that
   package mandatory. The PHP 8.2 minimum is unchanged.
+- Accept `guzzlehttp/psr7` 3.x alongside 2.x so Laravel 13 applications,
+  which ship Guzzle 8, can install the package. CI also resolves Guzzle 8.
 
 ## 0.2.0-rc.1 - 2026-10-29 Optional Migration Prerelease
 
