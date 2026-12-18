@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-rc.2 - 2026-12-18
 
 - Raise the Symfony HttpClient minimum patch versions to 6.4.51, 7.4.24,
   or 8.1.12. Exclude affected HttpKernel versions without making that
