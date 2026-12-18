@@ -26,6 +26,9 @@ Core dependencies:
 - `open-telemetry/sem-conv`
 - `open-telemetry/opentelemetry-logger-monolog`
 
+`guzzlehttp/psr7` accepts both 2.x and 3.x. Guzzle 7 resolves the 2.x line and Guzzle 8, shipped with
+Laravel 13, requires the 3.x line.
+
 Validation includes a PHP 8.2 `--prefer-lowest` solve to catch optimistic minimum constraints.
 
 ## Optional Native Auto-Instrumentation
